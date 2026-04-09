@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KleinanzeigeMap — Kleinanzeigen on the Map</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+  <style>
+    /* ───────────── Reset & base ───────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --accent:   #65b32e;
+      --accent2:  #7dca3a;
+      --dark:     #1a1a2e;
+      --mid:      #2d3561;
+      --surface:  #ffffff;
+      --bg:       #f2f4f8;
+      --border:   #e3e6ed;
+      --text:     #1a1a2e;
+      --muted:    #7a8394;
+      --sidebar:  380px;
+      --header:   58px;
+    }
+
+    html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+
+    /* ───────────── Header ───────────── */
+    header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 900;
+      height: var(--header);
+      background: var(--dark);
+      display: flex; align-items: center; gap: 14px;
+      padding: 0 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.35);
+    }
+
+    .logo {
+      font-size: 1.25rem; font-weight: 800; letter-spacing: -.5px;
+      white-space: nowrap; color: #fff; -webkit-user-select: none; user-select: none;
+    }
+    .logo span { color: var(--accent); }
+
+    .search-bar {
+      flex: 1; display: flex; gap: 8px; max-width: 700px;
+    }
+
+    #searchInput {
+      flex: 1; padding: 9px 15px;
+      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.18);
+      border-radius: 8px; color: #fff; font-size: .93rem; outline: none;
+      transition: background .2s, border-color .2s;
+    }
+    #searchInput::placeholder { color: rgba(255,255,255,.5); }
+    #searchInput:focus { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.4); }
+
+    .btn-search {
+      padding: 9px 22px;
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      font-size: .93rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+      transition: background .2s, transform .1s;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .btn-search:hover { background: #c92a00; }
+    .btn-search:active { transform: scale(.97); }
+
+    .result-count-badge {
+      margin-left: auto;
+      background: rgba(255,255,255,.1);
+      border: 1px solid rgba(255,255,255,.15);
+      border-radius: 20px; padding: 4px 12px;
+      font-size: .78rem; color: rgba(255,255,255,.7);
+      white-space: nowrap;
+    }
+
+    /* ───────────── Layout ───────────── */
+    .layout {
+      position: fixed; top: var(--header); left: 0; right: 0; bottom: 0;
+      display: flex;
+    }
+
+    /* ───────────── Sidebar ───────────── */
+    .sidebar {
+      width: var(--sidebar); min-width: 280px; max-width: 460px;
+      background: var(--surface);
+      display: flex; flex-direction: column;
+      border-right: 1px solid var(--border);
+      z-index: 100;
+    }
+
+    .sidebar-toolbar {
+      padding: 10px 14px 8px;
+      background: #fafbfd;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .sidebar-title {
+      font-size: .78rem; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .5px;
+    }
+
+    .no-map-pill {
+      margin-left: auto;
+      font-size: .7rem; color: var(--muted);
+      background: #f2f4f8; border-radius: 12px;
+      padding: 2px 8px; border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .results-list {
+      flex: 1; overflow-y: auto; padding: 10px 10px;
+    }
+
+    /* ── Scrollbar ── */
+    .results-list::-webkit-scrollbar { width: 5px; }
+    .results-list::-webkit-scrollbar-track { background: transparent; }
+    .results-list::-webkit-scrollbar-thumb { background: #ccd0da; border-radius: 3px; }
+
+    /* ── Card ── */
+    .card {
+      display: flex; gap: 11px; padding: 11px 12px;
+      border-radius: 10px; border: 1.5px solid transparent;
+      background: #fafbfd; margin-bottom: 8px; cursor: pointer;
+      transition: border-color .15s, background .15s, box-shadow .15s;
+    }
+    .card:hover { background: #f0f4ff; border-color: #bfd0f5; }
+    .card.active { background: #eaf0ff; border-color: #4a7fd4; box-shadow: 0 2px 10px rgba(74,127,212,.15); }
+    .card.no-map { opacity: .75; }
+
+    .card-thumb {
+      width: 76px; height: 76px; border-radius: 8px;
+      object-fit: cover; background: var(--border);
+      flex-shrink: 0; display: block;
+    }
+    .card-thumb-placeholder {
+      width: 76px; height: 76px; border-radius: 8px;
+      background: linear-gradient(135deg, #e8eaf0, #d0d4de);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.6rem; flex-shrink: 0;
+    }
+
+    .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+    .card-title {
+      font-size: .87rem; font-weight: 600; color: var(--text);
+      display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      line-height: 1.35;
+    }
+
+    .card-price {
+      font-size: 1rem; font-weight: 800;
+      color: var(--accent);
+    }
+
+    .card-meta {
+      display: flex; flex-direction: column; gap: 2px;
+      font-size: .74rem; color: var(--muted);
+    }
+    .card-meta-row { display: flex; align-items: center; gap: 4px; }
+
+    .no-map-tag {
+      display: inline-block;
+      font-size: .65rem; background: #f0f2f5; border: 1px solid #dde0e8;
+      color: #9aa1b2; border-radius: 4px; padding: 1px 5px;
+      margin-top: 2px;
+    }
+
+    /* ── Empty / error states ── */
+    .state-message {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      height: 100%; gap: 14px; color: var(--muted); text-align: center; padding: 24px;
+    }
+    .state-message .icon { font-size: 3rem; opacity: .4; }
+    .state-message p { font-size: .88rem; line-height: 1.55; }
+    .state-message code {
+      font-family: 'Consolas', monospace;
+      background: #f0f2f5; border-radius: 4px; padding: 2px 6px; font-size: .82rem;
+    }
+
+    /* ───────────── Map panel ───────────── */
+    .map-panel { flex: 1; position: relative; }
+    #map { width: 100%; height: 100%; }
+
+    /* ── Loading overlay ── */
+    .loading-overlay {
+      display: none; position: absolute;
+      inset: 0; background: rgba(255,255,255,.7); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+      z-index: 800; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px;
+    }
+    .loading-overlay.show { display: flex; }
+
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid #e0e3ea;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    .loading-label { font-size: .88rem; font-weight: 600; color: var(--mid); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ───────────── Map custom markers ───────────── */
+    .km-marker { cursor: pointer; }
+
+    .km-bubble {
+      background: var(--surface);
+      border: 2.5px solid var(--accent);
+      border-radius: 10px;
+      padding: 3px;
+      width: 68px;
+      overflow: hidden;
+      box-shadow: 0 4px 14px rgba(0,0,0,.28);
+      transition: transform .15s, box-shadow .15s;
+      position: relative;
+    }
+    .km-bubble:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+    .km-bubble.highlighted { border-color: #3d8fd4; box-shadow: 0 0 0 3px rgba(61,143,212,.35), 0 6px 20px rgba(0,0,0,.3); }
+
+    .km-img {
+      width: 100%; height: 50px;
+      object-fit: cover; border-radius: 6px; display: block;
+    }
+    .km-img-placeholder {
+      width: 100%; height: 50px; border-radius: 6px;
+      background: linear-gradient(135deg, #e8eaf0, #d0d4de);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem;
+    }
+
+    .km-price {
+      background: var(--accent); color: #fff;
+      font-size: 9px; font-weight: 800; line-height: 1;
+      text-align: center; padding: 2px 3px;
+      border-radius: 4px; margin-top: 2px;
+      max-width: 64px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .km-tail {
+      width: 0; height: 0;
+      border-left: 7px solid transparent;
+      border-right: 7px solid transparent;
+      border-top: 9px solid var(--accent);
+      display: block; margin: 0 auto;
+    }
+
+    /* ── Popup ── */
+    .leaflet-popup-content-wrapper { padding: 0 !important; overflow: hidden; border-radius: 12px !important; }
+    .leaflet-popup-content { margin: 0 !important; width: 230px !important; }
+
+    .popup-img {
+      width: 100%; height: 140px; object-fit: cover; display: block;
+    }
+    .popup-img-ph {
+      width: 100%; height: 80px; background: linear-gradient(135deg, #e8eaf0, #d0d4de);
+      display: flex; align-items: center; justify-content: center; font-size: 2rem;
+    }
+    .popup-body { padding: 12px 14px 14px; }
+    .popup-title { font-size: .88rem; font-weight: 700; color: var(--text); margin-bottom: 4px; line-height: 1.35; }
+    .popup-price { font-size: 1.05rem; font-weight: 800; color: var(--accent); margin-bottom: 5px; }
+    .popup-location { font-size: .76rem; color: var(--muted); margin-bottom: 10px; }
+    .popup-link {
+      display: block; text-align: center;
+      background: var(--accent); color: #fff; border-radius: 7px;
+      padding: 7px 10px; font-size: .8rem; font-weight: 700;
+      text-decoration: none; transition: background .15s;
+    }
+    .popup-link:hover { background: #4d8f22; }
+
+    /* ── Layer control tweak ── */
+    .leaflet-control-layers { border-radius: 10px !important; box-shadow: 0 3px 12px rgba(0,0,0,.15) !important; }
+
+    .hidden { display: none !important; }
+    .hint-text { font-size: .78rem; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+<!-- ════════════════ HEADER ════════════════ -->
+<header>
+  <div class="logo">Kleinanzeige<span>Map</span></div>
+
+  <div class="search-bar">
+    <input
+      id="searchInput"
+      type="search"
+      placeholder="Search listings in English… e.g. bike, sofa, iPhone"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button class="btn-search" onclick="doSearch()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      Search
+    </button>
+  </div>
+
+  <div class="result-count-badge" id="headerCount">—</div>
+</header>
+
+<!-- ════════════════ LAYOUT ════════════════ -->
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="sidebar-toolbar">
+      <span class="sidebar-title" id="sidebarLabel">Listings</span>
+      <span class="no-map-pill hidden" id="noMapPill"></span>
+    </div>
+    <div class="results-list" id="resultsList">
+      <div class="state-message">
+        <div class="icon">🗺️</div>
+        <p>Search for anything on <strong>Kleinanzeigen</strong>.<br>
+           Results appear here in English UI and<br>pin directly onto the map.</p>
+        <p class="hint-text">Make sure <code>server.py</code> is running locally.</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Map ── -->
+  <div class="map-panel">
+    <div id="map"></div>
+    <div class="loading-overlay" id="loadingOverlay">
+      <div class="spinner"></div>
+      <div class="loading-label" id="loadingLabel">Fetching listings…</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ════════════════ SCRIPTS ════════════════ -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+// ─── Map setup ────────────────────────────────────────────────────────────────
+const osmStandard = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+});
+
+const osmCarto = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &amp; <a href="https://carto.com/attributions">CARTO</a>',
+  maxZoom: 20,
+});
+
+const osmDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap &amp; CARTO',
+  maxZoom: 20,
+});
+
+const map = L.map('map', {
+  center: [51.1657, 10.4515],
+  zoom: 6,
+  layers: [osmCarto],
+  zoomControl: true,
+});
+
+L.control.layers(
+  { 'Light (CARTO)': osmCarto, 'Standard (OSM)': osmStandard, 'Dark (CARTO)': osmDark },
+  {},
+  { position: 'topright', collapsed: false }
+).addTo(map);
+
+// ─── Marker cluster ───────────────────────────────────────────────────────────
+const clusterGroup = L.markerClusterGroup({
+  showCoverageOnHover: false,
+  maxClusterRadius: 55,
+  spiderfyOnMaxZoom: true,
+  iconCreateFunction(cluster) {
+    const n = cluster.getChildCount();
+    const size = n < 10 ? 36 : n < 50 ? 42 : 48;
+    return L.divIcon({
+      html: `<div style="
+        width:${size}px;height:${size}px;
+        background:var(--accent);color:#fff;
+        border:2.5px solid #fff;border-radius:50%;
+        display:flex;align-items:center;justify-content:center;
+        font-weight:800;font-size:${size < 40 ? 12 : 13}px;
+        box-shadow:0 3px 10px rgba(0,0,0,.3);">${n}</div>`,
+      className: '',
+      iconSize: [size, size],
+      iconAnchor: [size/2, size/2],
+    });
+  },
+});
+map.addLayer(clusterGroup);
+
+// ─── State ────────────────────────────────────────────────────────────────────
+let results = [];
+let markerMap = {};   // idx → Leaflet marker
+let activeIdx = -1;
+let activeSource = null;  // active EventSource stream
+
+// ─── Search ───────────────────────────────────────────────────────────────────
+document.getElementById('searchInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+});
+
+function doSearch() {
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) return;
+
+  // Cancel any in-flight stream
+  if (activeSource) { activeSource.close(); activeSource = null; }
+
+  clearAll();
+  setLoadingLabel('Fetching listings…');
+  setLoading(true);
+
+  let total = 0;
+  const bounds = [];
+
+  const source = new EventSource(`/api/search-stream?q=${encodeURIComponent(q)}`);
+  activeSource = source;
+
+  source.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+
+    if (msg.type === 'error') {
+      showError(msg.error || 'Scrape failed');
+      setLoading(false);
+      source.close(); activeSource = null;
+      return;
+    }
+
+    if (msg.type === 'total') {
+      total = msg.total;
+      if (total === 0) {
+        setLoading(false);
+        renderEmpty();
+        source.close(); activeSource = null;
+        return;
+      }
+      // Scrape done — hide overlay, start showing progress in header
+      setLoading(false);
+      document.getElementById('headerCount').textContent = `0 / ${total}`;
+      document.getElementById('sidebarLabel').textContent = 'Loading listings…';
+      document.getElementById('resultsList').innerHTML = '';
+      return;
+    }
+
+    if (msg.type === 'item') {
+      const item = msg.item;
+      const idx = results.length;
+      results.push(item);
+      addItemToUI(item, idx, bounds);
+      const mapped = results.filter(r => r.lat && r.lng).length;
+      document.getElementById('headerCount').textContent = `${results.length} / ${total}`;
+      return;
+    }
+
+    if (msg.type === 'done') {
+      source.close(); activeSource = null;
+      finaliseUI(bounds);
+      return;
+    }
+  };
+
+  source.onerror = () => {
+    if (results.length === 0) {
+      showError('Cannot reach server. Is <code>server.py</code> running on port 5000?');
+      setLoading(false);
+    } else {
+      finaliseUI(bounds);
+    }
+    source.close(); activeSource = null;
+  };
+}
+
+// ─── Render (progressive) ─────────────────────────────────────────────────────
+function addItemToUI(item, idx, bounds) {
+  const list = document.getElementById('resultsList');
+  const hasMap = !!(item.lat && item.lng);
+
+  // ── Card ──────────────────────────────────────────────────────────────────
+  const card = document.createElement('div');
+  card.className = 'card' + (hasMap ? '' : ' no-map');
+  card.id = `card-${idx}`;
+
+  const thumbHtml = item.image
+    ? `<img class="card-thumb" src="${esc(item.image)}" alt="" loading="lazy" onerror="this.replaceWith(makePlaceholder())">`
+    : `<div class="card-thumb-placeholder">📦</div>`;
+
+  card.innerHTML = `
+    ${thumbHtml}
+    <div class="card-body">
+      <div class="card-title">${esc(item.title)}</div>
+      <div class="card-price">${esc(item.price) || 'Price on request'}</div>
+      <div class="card-meta">
+        <div class="card-meta-row">
+          <span>📍</span><span>${esc(item.location) || 'Germany'}</span>
+        </div>
+        ${item.date ? `<div class="card-meta-row"><span>🗓</span><span>${esc(item.date)}</span></div>` : ''}
+        ${!hasMap ? '<span class="no-map-tag">not on map</span>' : ''}
+      </div>
+    </div>
+  `;
+  card.addEventListener('click', () => focusItem(idx));
+  list.appendChild(card);
+
+  // ── Marker ────────────────────────────────────────────────────────────────
+  if (hasMap) {
+    bounds.push([item.lat, item.lng]);
+
+    const priceLabel = item.price ? item.price.substring(0, 14) : '?';
+    const iconHtml = `
+      <div class="km-marker">
+        <div class="km-bubble" id="bubble-${idx}">
+          ${item.image
+            ? `<img class="km-img" src="${esc(item.image)}" alt="" onerror="this.outerHTML='<div class=km-img-placeholder>📦</div>'">`
+            : `<div class="km-img-placeholder">📦</div>`}
+          <div class="km-price">${esc(priceLabel)}</div>
+        </div>
+        <div class="km-tail"></div>
+      </div>`;
+
+    const icon = L.divIcon({
+      html: iconHtml,
+      className: '',
+      iconSize:   [68, 72],
+      iconAnchor: [34, 72],
+      popupAnchor: [0, -74],
+    });
+
+    const marker = L.marker([item.lat, item.lng], { icon });
+
+    const popupHtml = `
+      <div>
+        ${item.image
+          ? `<img class="popup-img" src="${esc(item.image)}" alt="" onerror="this.outerHTML='<div class=popup-img-ph>📦</div>'">`
+          : `<div class="popup-img-ph">📦</div>`}
+        <div class="popup-body">
+          <div class="popup-title">${esc(item.title)}</div>
+          <div class="popup-price">${esc(item.price) || 'Price on request'}</div>
+          <div class="popup-location">📍 ${esc(item.location)}</div>
+          <a class="popup-link" href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">
+            View on Kleinanzeigen →
+          </a>
+        </div>
+      </div>`;
+    marker.bindPopup(popupHtml, { maxWidth: 240, minWidth: 230 });
+
+    marker.on('click', () => activateCard(idx));
+    marker._itemIdx = idx;
+    markerMap[idx] = marker;
+    clusterGroup.addLayer(marker);
+  }
+}
+
+function renderEmpty() {
+  document.getElementById('headerCount').textContent = 'No results';
+  document.getElementById('sidebarLabel').textContent = 'No listings found';
+  document.getElementById('resultsList').innerHTML = `<div class="state-message">
+    <div class="icon">🔍</div>
+    <p>No listings found.<br>Try a different keyword.</p>
+  </div>`;
+}
+
+function finaliseUI(bounds) {
+  const n = results.length;
+  const mapped = results.filter(r => r.lat && r.lng).length;
+  const unmapped = n - mapped;
+
+  document.getElementById('headerCount').textContent = `${n} listing${n !== 1 ? 's' : ''}`;
+  document.getElementById('sidebarLabel').textContent = `${n} Listings`;
+
+  const pill = document.getElementById('noMapPill');
+  if (unmapped > 0) {
+    pill.classList.remove('hidden');
+    pill.textContent = `${unmapped} without location`;
+  } else {
+    pill.classList.add('hidden');
+  }
+
+  if (bounds.length > 0) {
+    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 12 });
+  }
+}
+
+// ─── Focus / highlight ────────────────────────────────────────────────────────
+function focusItem(idx) {
+  activateCard(idx);
+  const item = results[idx];
+  if (item.lat && item.lng) {
+    map.setView([item.lat, item.lng], Math.max(map.getZoom(), 13), { animate: true });
+    setTimeout(() => {
+      const m = markerMap[idx];
+      if (m) {
+        clusterGroup.zoomToShowLayer(m, () => m.openPopup());
+      }
+    }, 350);
+  }
+}
+
+function activateCard(idx) {
+  if (activeIdx >= 0) {
+    document.getElementById(`card-${activeIdx}`)?.classList.remove('active');
+    document.getElementById(`bubble-${activeIdx}`)?.classList.remove('highlighted');
+  }
+  activeIdx = idx;
+  const card = document.getElementById(`card-${idx}`);
+  if (card) {
+    card.classList.add('active');
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  document.getElementById(`bubble-${idx}`)?.classList.add('highlighted');
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function clearAll() {
+  results = [];
+  activeIdx = -1;
+  markerMap = {};
+  clusterGroup.clearLayers();
+  document.getElementById('resultsList').innerHTML = '';
+  document.getElementById('headerCount').textContent = '—';
+  document.getElementById('sidebarLabel').textContent = 'Listings';
+  document.getElementById('noMapPill').classList.add('hidden');
+}
+
+function setLoading(on) {
+  document.getElementById('loadingOverlay').classList.toggle('show', on);
+}
+
+function setLoadingLabel(text) {
+  document.getElementById('loadingLabel').textContent = text;
+}
+
+function showError(msg) {
+  document.getElementById('resultsList').innerHTML = `
+    <div class="state-message">
+      <div class="icon">⚠️</div>
+      <p>${msg}</p>
+    </div>`;
+  document.getElementById('headerCount').textContent = 'Error';
+}
+
+function esc(s) {
+  if (!s) return '';
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function makePlaceholder() {
+  const d = document.createElement('div');
+  d.className = 'card-thumb-placeholder';
+  d.textContent = '📦';
+  return d;
+}
+</script>
+</body>
+</html>
